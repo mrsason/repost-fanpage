@@ -585,6 +585,47 @@ def handle_update(u, chat):
 DATA_URL = os.getenv("DATA4543_URL", "https://script.google.com/macros/s/AKfycby9m3CPbgsdl8WmcGDC-TMBB5u9Meoo1pIDk9zrorDeHaUUzVZSD-PRo4NrMuI__iT3/exec")
 DATA_CMDS = {"lknv", "luy ke", "rt", "realtime", "dtn", "bccn", "lich", "xoa", "so lieu", "data"}
 _data_buf = []
+_auto_until = 0.0   # sau khi gửi ảnh: hỏi trang Dữ Liệu 4543 có việc "tự lưu + tạo ảnh" không
+_job_last = 0.0
+
+
+def auto_job():
+    """Đủ dữ liệu, không bất thường -> Apps Script giao link ?luu=1; mở bằng Chromium ẩn để trang tự lưu, tạo ảnh, đẩy bot LINE."""
+    global _job_last, _auto_until
+    if time.time() > _auto_until or time.time() - _job_last < 8:
+        return
+    _job_last = time.time()
+    try:
+        url = requests.post(DATA_URL, json={"type": "job", "token": env("TELEGRAM_BOT_TOKEN")}, timeout=40).text.strip()
+    except Exception as e:
+        print("auto_job:", e)
+        return
+    if not url.startswith("https://"):
+        return
+    _auto_until = time.time() + 300  # còn ảnh gửi tiếp thì vẫn hỏi tiếp
+    kq = ""
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as p:
+            b = p.chromium.launch()
+            pg = b.new_page(viewport={"width": 1280, "height": 900})
+            pg.goto(url, timeout=90000)
+            hard = time.time() + 300
+            while time.time() < hard and not kq:
+                time.sleep(3)
+                for fr in pg.frames:
+                    try:
+                        t = fr.evaluate("() => { const d = document.getElementById('toast'); return d ? d.textContent : '' }") or ""
+                    except Exception:
+                        continue
+                    if t.startswith("✔") or t.startswith("⚠"):
+                        kq = t
+                        break
+            b.close()
+    except Exception as e:
+        send_text(f"⚠️ Máy tự động lỗi khi mở trang: {str(e)[:200]}. Anh bấm ⚡ ở tin trên.")
+    print("Tự động Dữ Liệu 4543:", kq or "hết giờ chờ")
+
 
 
 def _plain(s):
@@ -631,6 +672,8 @@ def data_flush(chat):
             files.append(f)
         except Exception as e:
             send_text(f"⚠️ Không tải được 1 ảnh: {str(e)[:200]}")
+    global _auto_until
+    _auto_until = time.time() + 420
     try:
         r = requests.post(DATA_URL, json={"type": "tg", "token": env("TELEGRAM_BOT_TOKEN"), "chat": chat, "cmds": cmds, "files": files}, timeout=330)
         print("Dữ Liệu 4543:", r.status_code, r.text[:120])
@@ -750,7 +793,7 @@ def cmd_poll(minutes):
     while True:
         push_fb_posts()
         relay_ntfy()
-        wait = int(max(0, min(3 if _data_buf else 40, end - time.time())))
+        wait = int(max(0, min(3 if _data_buf else (5 if time.time() < _auto_until else 40), end - time.time())))
         js = tg("getUpdates", offset=off, timeout=wait, allowed_updates=["message", "callback_query"])
         res = js.get("result", [])
         if res:
@@ -771,6 +814,7 @@ def cmd_poll(minutes):
                 send_text(f"⚠️ Lỗi khi xử lý: {str(e)[:300]}")
         if _data_buf and not got_data:
             data_flush(chat)
+        auto_job()
         if res:
             git_sync(f"duyet {datetime.now(VN_TZ):%d/%m %H:%M}")
         if not js.get("ok"):
