@@ -627,6 +627,47 @@ def auto_job():
     print("Tự động Dữ Liệu 4543:", kq or "hết giờ chờ")
 
 
+def doc_gemini(files):
+    """Bot tự đọc ảnh bằng Gemini, mỗi lần gọi tối đa 60 giây, lỗi thì thử bản lite -> không bao giờ treo như Apps Script."""
+    try:
+        cfg = requests.post(DATA_URL, json={"type": "cfg", "token": env("TELEGRAM_BOT_TOKEN")}, timeout=40).json()
+    except Exception as e:
+        print("cfg:", e)
+        return
+    if not cfg.get("key"):
+        return
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(f):
+        for model in (cfg.get("model") or "gemini-3.5-flash", "gemini-3.5-flash-lite", cfg.get("model") or "gemini-3.5-flash"):
+            gc = {"temperature": 0, "responseMimeType": "application/json", "maxOutputTokens": 8192}
+            if "lite" not in model:
+                gc["thinkingConfig"] = {"thinkingLevel": "minimal"}
+            body = {"contents": [{"role": "user", "parts": [{"text": cfg["prompt"]}, {"inline_data": {"mime_type": f["mime"], "data": f["b64"]}}]}], "generationConfig": gc}
+            try:
+                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={cfg['key']}", json=body, timeout=(10, 60))
+                if r.status_code != 200:
+                    print("gemini", model, r.status_code, r.text[:120])
+                    time.sleep(2)
+                    continue
+                t = "".join(p.get("text", "") for p in r.json()["candidates"][0]["content"]["parts"]).strip()
+                t = re.sub(r"^```(json)?", "", t).strip()
+                t = re.sub(r"```$", "", t).strip()
+                v = json.loads(t)
+                return v if isinstance(v, list) else [v]
+            except Exception as e:
+                print("gemini", model, str(e)[:120])
+        return None
+
+    t0 = time.time()
+    with ThreadPoolExecutor(4) as ex:
+        res = list(ex.map(one, files))
+    for f, v in zip(files, res):
+        f["parsed"] = v
+        f["noMsg"] = True
+    print(f"Gemini: đọc {sum(1 for v in res if v)}/{len(files)} ảnh trong {time.time() - t0:.0f}s")
+
+
 
 def _plain(s):
     import unicodedata
@@ -674,6 +715,9 @@ def data_flush(chat):
             send_text(f"⚠️ Không tải được 1 ảnh: {str(e)[:200]}")
     global _auto_until
     _auto_until = time.time() + 420
+    if files:
+        send_text(f"Đã nhận {len(files)} ảnh, đang đọc… (khoảng 20–40 giây)")
+        doc_gemini(files)
     try:
         r = requests.post(DATA_URL, json={"type": "tg", "token": env("TELEGRAM_BOT_TOKEN"), "chat": chat, "cmds": cmds, "files": files}, timeout=330)
         print("Dữ Liệu 4543:", r.status_code, r.text[:120])
