@@ -318,12 +318,19 @@ def is_video(p):
 # ---------------------------------------------------------------- Telegram
 def tg(method, **kw):
     files = kw.pop("_files", None)
-    r = requests.post(f"https://api.telegram.org/bot{env('TELEGRAM_BOT_TOKEN')}/{method}",
-                      data=kw if files else None, json=None if files else kw, files=files, timeout=60)
-    js = r.json()
-    if not js.get("ok"):
-        print("Telegram lỗi:", method, js)
-    return js
+    for attempt in range(3):
+        try:
+            r = requests.post(f"https://api.telegram.org/bot{env('TELEGRAM_BOT_TOKEN')}/{method}",
+                              data=kw if files else None, json=None if files else kw,
+                              files=files, timeout=60)
+            js = r.json()
+            if not js.get("ok"):
+                print("Telegram lỗi:", method, js)
+            return js
+        except (requests.exceptions.RequestException, ValueError) as e:
+            print(f"Telegram mất kết nối ({method}, lần {attempt + 1}):", e)
+            time.sleep(5 * (attempt + 1))
+    return {"ok": False, "result": []}
 
 
 def send_text(text, **kw):
