@@ -403,6 +403,11 @@ def fb_publish(d):
 def cmd_fetch():
     st = load_state()
     now = datetime.now(timezone.utc)
+    today = now.astimezone(VN_TZ).strftime("%Y-%m-%d")
+    if os.getenv("ONLY_IF_NOT_FETCHED") == "true" and st.get("last_fetch") == today:
+        print("Hôm nay đã lấy bài rồi – bỏ qua lần dự phòng.")
+        return
+    st["last_fetch"] = today
     since = now - timedelta(hours=LOOKBACK_HOURS)
     try:
         items = fetch_posts(since)
@@ -543,6 +548,10 @@ def handle_update(u, chat):
             return
         mid = cq["message"]["message_id"]
         action, pid = (cq.get("data") or "x:x").split(":", 1)
+        if action == "fetch":
+            press_fetch(cq["id"])
+            _set_buttons(chat, mid, [[{"text": "📥 Đã gửi lệnh lấy bài", "callback_data": "done:fetch"}]])
+            return
         if action not in ("ok", "no"):
             tg("answerCallbackQuery", callback_query_id=cq["id"], text="Bài này đang/đã được xử lý")
             return
@@ -825,8 +834,98 @@ def load_offset():
     return load_state().get("tg_offset", 0)
 
 
+def load_tg():
+    if TG_FILE.exists():
+        try:
+            return json.loads(TG_FILE.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    return {}
+
+
+def save_tg(**kw):
+    d = load_tg()
+    d.update(kw)
+    TG_FILE.write_text(json.dumps(d), encoding="utf-8")
+
+
 def save_offset(off):
-    TG_FILE.write_text(json.dumps({"tg_offset": off}), encoding="utf-8")
+    save_tg(tg_offset=off)
+
+
+# ---------------------------------------------------------------- nút 📥 Lấy bài + nhắc 8h
+FETCH_BTN = "📥 Lấy bài"
+FETCH_WORDS = {"lay bai", "/lay", "/laybai", "lay"}
+REMIND_AT = (8, 0)      # 8h00 nhắc
+AUTO_AT = (8, 10)       # 8h10 chưa bấm thì bot tự lấy
+AUTO_LAST_HOUR = 11     # sau 11h thì thôi, để lịch dự phòng trên GitHub lo
+_fetch_pressed = 0.0
+
+
+def is_fetch_cmd(u):
+    m = u.get("message") or {}
+    t = (m.get("text") or "").strip()
+    return bool(t) and not m.get("reply_to_message") and (t == FETCH_BTN or _plain(t) in FETCH_WORDS)
+
+
+def dispatch_fetch(auto=False):
+    """Gọi GitHub chạy workflow 'Lay bai moi va gui nhap' (fetch.yml)."""
+    tok, repo = os.getenv("GH_DISPATCH_TOKEN"), os.getenv("GITHUB_REPOSITORY")
+    if not tok or not repo:
+        return "thiếu GH_DISPATCH_TOKEN"
+    try:
+        r = requests.post(f"https://api.github.com/repos/{repo}/actions/workflows/fetch.yml/dispatches",
+                          headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"},
+                          json={"ref": "main", "inputs": {"chi_khi_chua_lay": "true" if auto else "false"}}, timeout=30)
+        return "" if r.status_code == 204 else f"GitHub {r.status_code}: {r.text[:200]}"
+    except Exception as e:
+        return str(e)[:200]
+
+
+def fetch_keyboard():
+    return {"keyboard": [[{"text": FETCH_BTN}]], "resize_keyboard": True, "is_persistent": True}
+
+
+def press_fetch(cq_id=None):
+    global _fetch_pressed
+    if time.time() - _fetch_pressed < 180:
+        msg = "Đang lấy bài rồi, anh chờ 1–3 phút nhé."
+        tg("answerCallbackQuery", callback_query_id=cq_id, text=msg) if cq_id else send_text(msg)
+        return
+    err = dispatch_fetch()
+    if err:
+        msg = "⚠️ Không gửi được lệnh lấy bài: " + err
+        if cq_id:
+            tg("answerCallbackQuery", callback_query_id=cq_id, text="Lỗi, xem tin nhắn")
+        send_text(msg)
+        return
+    _fetch_pressed = time.time()
+    save_tg(lay=datetime.now(VN_TZ).strftime("%Y-%m-%d"))
+    if cq_id:
+        tg("answerCallbackQuery", callback_query_id=cq_id, text="Đã gửi lệnh lấy bài")
+    send_text("📥 Đã gửi lệnh lấy bài. Khoảng 1–3 phút nữa nháp sẽ về đây.", reply_markup=fetch_keyboard())
+
+
+def morning_job():
+    st = load_tg()
+    now = datetime.now(VN_TZ)
+    today = now.strftime("%Y-%m-%d")
+    if not st.get("kb"):  # gắn nút 📥 Lấy bài cố định dưới khung chat (1 lần)
+        send_text("Đã thêm nút 📥 Lấy bài ở dưới khung chat – bấm lúc nào bot cũng lấy bài mới (7h–23h).",
+                  reply_markup=fetch_keyboard())
+        save_tg(kb=1)
+    if st.get("lay") == today or load_state().get("last_fetch") == today:
+        return
+    hm = (now.hour, now.minute)
+    if AUTO_AT <= hm and now.hour < AUTO_LAST_HOUR:
+        err = dispatch_fetch(auto=True)
+        save_tg(lay=today)
+        send_text("⏰ Quá 8h10 anh chưa bấm – bot tự lấy bài, 1–3 phút nữa nháp sẽ về." if not err
+                  else "⚠️ Bot tự lấy bài lúc 8h10 bị lỗi: " + err + "\nAnh bấm 📥 Lấy bài để thử lại.")
+    elif REMIND_AT <= hm < AUTO_AT and st.get("nhac") != today:
+        send_text("☀️ 8h rồi anh ơi – bấm nút dưới để lấy bài mới.\n(Đến 8h10 chưa bấm thì bot tự lấy.)",
+                  reply_markup={"inline_keyboard": [[{"text": "📥 Lấy bài ngay", "callback_data": "fetch:now"}]]})
+        save_tg(nhac=today)
 
 
 def listen_minutes():
@@ -844,6 +943,10 @@ def cmd_poll(minutes):
     while True:
         push_fb_posts()
         relay_ntfy()
+        try:
+            morning_job()
+        except Exception as e:
+            print("morning_job lỗi:", e)
         wait = int(max(0, min(3 if _data_buf else (5 if time.time() < _auto_until else 40), end - time.time())))
         js = tg("getUpdates", offset=off, timeout=wait, allowed_updates=["message", "callback_query"])
         res = js.get("result", [])
@@ -854,6 +957,9 @@ def cmd_poll(minutes):
         for u in res:
             off = u["update_id"] + 1
             save_offset(off)
+            if str(((u.get("message") or {}).get("chat") or {}).get("id")) == chat and is_fetch_cmd(u):
+                press_fetch()
+                continue
             if str(((u.get("message") or {}).get("chat") or {}).get("id")) == chat and is_data_update(u):
                 _data_buf.append(u["message"])
                 got_data = True
