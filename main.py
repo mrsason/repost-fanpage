@@ -590,7 +590,7 @@ def handle_update(u, chat):
 # ---------------------------------------------------------------- cập nhật số liệu Dữ Liệu 4543 (dùng chung bot)
 # Lệnh lknv / rt / bccn / lich / xoa và ảnh (gửi kèm hoặc dạng File) được chuyển cho Apps Script xử lý.
 DATA_URL = os.getenv("DATA4543_URL", "https://script.google.com/macros/s/AKfycby9m3CPbgsdl8WmcGDC-TMBB5u9Meoo1pIDk9zrorDeHaUUzVZSD-PRo4NrMuI__iT3/exec")
-DATA_CMDS = {"lknv", "luy ke", "rt", "realtime", "dtn", "bccn", "lich", "xoa", "so lieu", "data"}
+DATA_CMDS = {"lknv", "lk", "lkst", "luy ke", "rt", "realtime", "dtn", "bccn", "lich", "xoa", "so lieu", "data"}
 _data_buf = []
 _auto_until = 0.0   # sau khi gửi ảnh: hỏi trang Dữ Liệu 4543 có việc "tự lưu + tạo ảnh" không
 _job_last = 0.0
