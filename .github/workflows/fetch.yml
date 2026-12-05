@@ -1,10 +1,17 @@
 name: Lay bai moi va gui nhap
 on:
   schedule:
-    # Lấy bài 2 lần/ngày: khung 9h và 15h giờ VN. GitHub hay chạy trễ ~1 tiếng nên hẹn sớm hơn (8:15 và 14:15 VN).
-    - cron: "15 1 * * *"
-    - cron: "15 7 * * *"
-  workflow_dispatch: {}
+    # Buổi sáng: 8h bot Telegram nhắc + nút 📥 Lấy bài; 8h10 chưa bấm thì bot tự lấy.
+    # Lịch 8:45 VN chỉ là dự phòng (bot trực nút không chạy) – hôm nay đã lấy thì tự bỏ qua.
+    - cron: "45 1 * * *"
+    - cron: "15 7 * * *"   # 14:15 VN, giữ như cũ
+  workflow_dispatch:
+    inputs:
+      chi_khi_chua_lay:
+        description: "Chỉ lấy nếu hôm nay chưa lấy"
+        required: false
+        default: "false"
+        type: string
 
 permissions:
   contents: write
@@ -28,6 +35,7 @@ jobs:
       - run: pip install requests
       - run: python main.py fetch
         env:
+          ONLY_IF_NOT_FETCHED: ${{ (github.event.schedule == '45 1 * * *' || inputs.chi_khi_chua_lay == 'true') && 'true' || 'false' }}
           APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
           APIFY_TOKEN_2: ${{ secrets.APIFY_TOKEN_2 }}
           RESULTS_LIMIT: "1"   # 1 bài/trang/lần x 2 trang x 2 lần = tối đa 4 bài/ngày
