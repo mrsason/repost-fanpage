@@ -2,7 +2,8 @@ name: Bot truc nut duyet
 on:
   workflow_dispatch: {}
   schedule:
-    - cron: "55 0 * * *"   # 7:55 sáng VN – dự phòng nếu bước lấy bài không bật được bot
+    - cron: "30 23 * * *"  # 6:30 sáng VN – GitHub hay trễ, hẹn sớm để bot chạy trước 8h
+    - cron: "15 0 * * *"   # 7:15 sáng VN – dự phòng
 
 permissions:
   contents: write
