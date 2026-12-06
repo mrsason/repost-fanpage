@@ -759,6 +759,8 @@ def relay_ntfy(force=False):
         r = requests.get(RELAY_URL, params={"api": "q"}, timeout=60)
         js = r.json()
         items, kha = js.get("items", []), js.get("kha", [])
+        if js.get("want"):  # quản lý bấm "📥 Copy bài fanpage" trên web điểm danh -> gửi bài ngay
+            push_fb_posts(True)
     except Exception as e:
         print("Relay: không lấy được hàng chờ:", e)
         return
