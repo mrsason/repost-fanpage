@@ -857,6 +857,7 @@ def save_offset(off):
 
 # ---------------------------------------------------------------- nút 📥 Lấy bài + nhắc 8h
 FETCH_BTN = "📥 Lấy bài"
+APP_REPOST = os.getenv("APP_REPOST", "1") == "1"   # 1 = lấy bài/đăng fanpage do app 4543 lo, bot chỉ còn nhận số liệu
 FETCH_WORDS = {"lay bai", "/lay", "/laybai", "lay"}
 REMIND_AT = (8, 0)      # 8h00 nhắc
 AUTO_AT = (8, 10)       # 8h10 chưa bấm thì bot tự lấy
@@ -890,6 +891,11 @@ def fetch_keyboard():
 
 def press_fetch(cq_id=None):
     global _fetch_pressed
+    if APP_REPOST:  # từ 17/12/2026: lấy bài + viết lại + đăng fanpage chạy trong app 4543 (máy chủ Supabase)
+        msg = "📣 Việc lấy bài trang nguồn → đăng fanpage đã chuyển vào app 4543: máy chủ tự chạy 9:00 và 14:15. Muốn lấy ngay: app → 📣 Bài share Facebook → 🔄 Lấy bài trang nguồn ngay."
+        tg("answerCallbackQuery", callback_query_id=cq_id, text="Đã chuyển vào app 4543") if cq_id else None
+        send_text(msg, reply_markup={"remove_keyboard": True})
+        return
     if time.time() - _fetch_pressed < 180:
         msg = "Đang lấy bài rồi, anh chờ 1–3 phút nhé."
         tg("answerCallbackQuery", callback_query_id=cq_id, text=msg) if cq_id else send_text(msg)
@@ -909,6 +915,8 @@ def press_fetch(cq_id=None):
 
 
 def morning_job():
+    if APP_REPOST:
+        return
     st = load_tg()
     now = datetime.now(VN_TZ)
     today = now.strftime("%Y-%m-%d")

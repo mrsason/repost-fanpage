@@ -1,10 +1,10 @@
 name: Lay bai moi va gui nhap
 on:
-  schedule:
-    # Buổi sáng: 8h bot Telegram nhắc + nút 📥 Lấy bài; 8h10 chưa bấm thì bot tự lấy.
-    # Lịch 8:45 VN chỉ là dự phòng (bot trực nút không chạy) – hôm nay đã lấy thì tự bỏ qua.
-    - cron: "45 1 * * *"
-    - cron: "15 7 * * *"   # 14:15 VN, giữ như cũ
+  # Từ 17/12/2026 việc lấy bài trang nguồn → AI viết lại → đăng fanpage chạy trong app 4543 (máy chủ Supabase, 9:00 + 14:15).
+  # Đã tắt lịch tự chạy ở đây; muốn dùng lại GitHub thì mở lại 2 dòng cron dưới.
+  # schedule:
+  #   - cron: "45 1 * * *"
+  #   - cron: "15 7 * * *"
   workflow_dispatch:
     inputs:
       chi_khi_chua_lay:
